@@ -2,6 +2,7 @@
 Forced Alignment with Whisper
 C. Max Bain
 """
+import unicodedata
 from dataclasses import dataclass
 from typing import Iterable, Optional, Union, List
 
@@ -28,6 +29,10 @@ from whisperx.log_utils import get_logger
 logger = get_logger(__name__)
 
 LANGUAGES_WITHOUT_SPACES = ["ja", "zh"]
+
+# Unicode punctuation that is said aloud ("por cento", "asterisco", "arroba"): it keeps
+# the wildcard token, like a digit, instead of being skipped as silent punctuation.
+SPOKEN_PUNCTUATION = frozenset("%#*@&/")
 
 DEFAULT_ALIGN_MODELS_TORCH = {
     "en": "WAV2VEC2_ASR_BASE_960H",
@@ -179,6 +184,10 @@ def align(
             elif char_ in model_dictionary.keys():
                 clean_char.append(char_)
                 clean_cdx.append(cdx)
+            elif unicodedata.category(char).startswith("P") and char not in SPOKEN_PUNCTUATION:
+                # punctuation has no acoustic realisation: a wildcard token for it
+                # would take frames from the neighbouring characters
+                pass
             elif char_ not in (" ", "|"):
                 # unknown char (digit, symbol, foreign script) — use wildcard
                 clean_char.append(char_)
@@ -332,8 +341,10 @@ def align(
             char_segments_arr.loc[(char_segments_arr.index >= sstart) & (char_segments_arr.index <= send), "sentence-idx"] = sdx2
 
             sentence_text = text[sstart:send]
-            sentence_start = curr_chars["start"].min()
             end_chars = curr_chars[curr_chars["char"] != ' ']
+            # both ends from non-space characters: a punctuation-only sentence then has
+            # neither, and the interpolation takes both from the same neighbour
+            sentence_start = end_chars["start"].min()
             sentence_end = end_chars["end"].max()
             sentence_words = []
 
