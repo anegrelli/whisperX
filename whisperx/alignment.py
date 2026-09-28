@@ -2,6 +2,7 @@
 Forced Alignment with Whisper
 C. Max Bain
 """
+import functools
 import unicodedata
 from dataclasses import dataclass
 from typing import Iterable, Optional, Union, List
@@ -198,11 +199,7 @@ def align(
 
         # Use language-specific Punkt model if available otherwise we fallback to English.
         punkt_lang = PUNKT_LANGUAGES.get(model_lang, 'english')
-        try:
-            sentence_splitter = nltk_load(f'tokenizers/punkt_tab/{punkt_lang}.pickle')
-        except LookupError:
-            nltk.download('punkt_tab', quiet=True)
-            sentence_splitter = nltk_load(f'tokenizers/punkt_tab/{punkt_lang}.pickle')
+        sentence_splitter = _punkt_splitter(punkt_lang)
         sentence_spans = list(sentence_splitter.span_tokenize(text))
 
         segment_data[sdx] = {
@@ -481,6 +478,20 @@ def _get_trellis_core(emission, tokens, blank_id):
             change = trellis[t, j - 1] + emission[t, tokens[j - 1]]
             trellis[t + 1, j] = stay if stay > change else change
     return trellis
+
+
+@functools.cache
+def _punkt_splitter(language):
+    """Load the Punkt splitter of a language once per process.
+
+    The splitter keeps no state between `span_tokenize` calls, so one instance serves
+    every segment and every call; a load takes over 100 ms on CPU.
+    """
+    try:
+        return nltk_load(f'tokenizers/punkt_tab/{language}.pickle')
+    except LookupError:
+        nltk.download('punkt_tab', quiet=True)
+        return nltk_load(f'tokenizers/punkt_tab/{language}.pickle')
 
 
 def get_trellis(emission, tokens, blank_id=0):
